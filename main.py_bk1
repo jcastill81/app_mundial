@@ -1,0 +1,165 @@
+import numpy as np
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from scipy.stats import poisson
+
+app = FastAPI(title="Motor de Predicciones Mundial 2026")
+
+# Habilitar CORS para que el frontend pueda comunicarse con el backend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # En producción, especifica el dominio de tu frontend
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Base de datos simulada con estadísticas reales/estimadas para el Mundial 2026
+# Valores basados en rendimiento histórico reciente (goles por partido)
+ESTADISTICAS_EQUIPOS = {
+    # --- CONMEBOL (Sudamérica) ---
+    "Argentina": {"ataque": 2.3, "defensa": 0.6},
+    "Brasil": {"ataque": 2.1, "defensa": 0.7},
+    "Uruguay": {"ataque": 1.9, "defensa": 0.7},
+    "Colombia": {"ataque": 1.8, "defensa": 0.8},
+    "Ecuador": {"ataque": 1.4, "defensa": 0.8},
+    "Paraguay": {"ataque": 1.1, "defensa": 0.9},
+    "Venezuela": {"ataque": 1.3, "defensa": 1.0},
+    
+    # --- UEFA (Europa) ---
+    "Francia": {"ataque": 2.2, "defensa": 0.7},
+    "Inglaterra": {"ataque": 2.1, "defensa": 0.7},
+    "España": {"ataque": 2.0, "defensa": 0.6},
+    "Portugal": {"ataque": 2.2, "defensa": 0.8},
+    "Alemania": {"ataque": 2.0, "defensa": 0.9},
+    "Países Bajos": {"ataque": 1.9, "defensa": 0.8},
+    "Italia": {"ataque": 1.6, "defensa": 0.6},
+    "Bélgica": {"ataque": 1.8, "defensa": 0.9},
+    "Croacia": {"ataque": 1.5, "defensa": 0.8},
+    "Suiza": {"ataque": 1.4, "defensa": 0.9},
+    "Dinamarca": {"ataque": 1.5, "defensa": 0.9},
+    "Ucrania": {"ataque": 1.4, "defensa": 1.0},
+    "Polonia": {"ataque": 1.3, "defensa": 1.1},
+    "Suecia": {"ataque": 1.5, "defensa": 1.0},
+    "Austria": {"ataque": 1.6, "defensa": 0.9},
+    "Turquía": {"ataque": 1.5, "defensa": 1.1},
+
+    # --- CONCACAF (Norte, Centroamérica y Caribe) ---
+    "Estados Unidos": {"ataque": 1.6, "defensa": 0.9},
+    "México": {"ataque": 1.4, "defensa": 1.0},
+    "Canadá": {"ataque": 1.5, "defensa": 1.1},
+    "Panamá": {"ataque": 1.3, "defensa": 1.1},
+    "Costa Rica": {"ataque": 1.2, "defensa": 1.2},
+    "Jamaica": {"ataque": 1.2, "defensa": 1.2},
+
+    # --- CAF (África) ---
+    "Marruecos": {"ataque": 1.7, "defensa": 0.7},
+    "Senegal": {"ataque": 1.6, "defensa": 0.8},
+    "Túnez": {"ataque": 1.2, "defensa": 0.9},
+    "Argelia": {"ataque": 1.4, "defensa": 1.1},
+    "Egipto": {"ataque": 1.4, "defensa": 1.0},
+    "Nigeria": {"ataque": 1.6, "defensa": 1.1},
+    "Camerún": {"ataque": 1.3, "defensa": 1.1},
+    "Costa de Marfil": {"ataque": 1.5, "defensa": 1.0},
+    "Ghana": {"ataque": 1.3, "defensa": 1.2},
+    "Sudáfrica": {"ataque": 1.2, "defensa": 1.1},
+
+    # --- AFC (Asía) ---
+    "Japón": {"ataque": 1.7, "defensa": 0.9},
+    "Corea del Sur": {"ataque": 1.5, "defensa": 1.0},
+    "Irán": {"ataque": 1.4, "defensa": 0.9},
+    "Australia": {"ataque": 1.4, "defensa": 1.0},
+    "Arabia Saudita": {"ataque": 1.3, "defensa": 1.1},
+    "Qatar": {"ataque": 1.3, "defensa": 1.2},
+    "Irak": {"ataque": 1.2, "defensa": 1.2},
+    "Emiratos Árabes": {"ataque": 1.1, "defensa": 1.3},
+
+    # --- OFC (Oceanía) ---
+    "Nueva Zelanda": {"ataque": 1.1, "defensa": 1.3}
+}
+
+class ConsultaPartido(BaseModel):
+    local: str
+    visitante: str
+
+@app.get("/api/equipos")
+def obtener_equipos():
+    return list(ESTADISTICAS_EQUIPOS.keys())
+
+@app.post("/api/pronostico")
+def calcular_pronostico(partido: ConsultaPartido):
+    loc = partido.local
+    vis = partido.visitante
+
+    if loc not in ESTADISTICAS_EQUIPOS or vis not in ESTADISTICAS_EQUIPOS:
+        raise HTTPException(status_code=404, detail="Uno o ambos equipos no están registrados.")
+
+    if loc == vis:
+        raise HTTPException(status_code=400, detail="Un equipo no puede jugar contra sí mismo.")
+
+    # Goles esperados para cada uno (Lambda)
+    lambda_local = ESTADISTICAS_EQUIPOS[loc]["ataque"] * ESTADISTICAS_EQUIPOS[vis]["defensa"]
+    lambda_visitante = ESTADISTICAS_EQUIPOS[vis]["ataque"] * ESTADISTICAS_EQUIPOS[loc]["defensa"]
+
+    # Calcular matriz de Poisson (goles del 0 al 5)
+    max_goles = 6
+    matriz_prob = np.zeros((max_goles, max_goles))
+
+    for i in range(max_goles):
+        for j in range(max_goles):
+            prob_i = poisson.pmf(i, lambda_local)
+            prob_j = poisson.pmf(j, lambda_visitante)
+            matriz_prob[i, j] = prob_i * prob_j
+
+    # 1. Probabilidades del Mercado 1X2
+    prob_gana_local = float(np.sum(np.tril(matriz_prob, -1)))
+    prob_empate = float(np.sum(np.diag(matriz_prob)))
+    prob_gana_visitante = float(np.sum(np.triu(matriz_prob, 1)))
+
+    # 2. Ambos Equipos Anotan (BTTS)
+    # Probabilidad de que NO anote local o NO anote visitante
+    prob_local_cero = poisson.pmf(0, lambda_local)
+    prob_visitante_cero = poisson.pmf(0, lambda_visitante)
+    prob_btts_no = prob_local_cero + prob_visitante_cero - (prob_local_cero * prob_visitante_cero)
+    prob_btts_si = float(1.0 - prob_btts_no)
+
+    # 3. Over / Under 2.5 Goles
+    prob_under_2_5 = 0.0
+    for i in range(max_goles):
+        for j in range(max_goles):
+            if i + j < 2.5:
+                prob_under_2_5 += matriz_prob[i, j]
+    prob_over_2_5 = float(1.0 - prob_under_2_5)
+
+    # Generar las mejores recomendaciones basadas en los porcentajes más altos
+    recomendaciones = []
+    
+    # Evaluar Ganador
+    if prob_gana_local > 0.45:
+        recomendaciones.append({"mercado": "Resultado Final (1X2)", "apuesta": f"Gana {loc}", "porcentaje": round(prob_gana_local * 100, 1), "confianza": "Alta" if prob_gana_local > 0.6 else "Media"})
+    elif prob_gana_visitante > 0.45:
+        recomendaciones.append({"mercado": "Resultado Final (1X2)", "apuesta": f"Gana {vis}", "porcentaje": round(prob_gana_visitante * 100, 1), "confianza": "Alta" if prob_gana_visitante > 0.6 else "Media"})
+    else:
+        recomendaciones.append({"mercado": "Doble Oportunidad", "apuesta": f"{loc} o Empate", "porcentaje": round((prob_gana_local + prob_empate) * 100, 1), "confianza": "Media"})
+
+    # Evaluar Goles
+    if prob_over_2_5 > 0.55:
+        recomendaciones.append({"mercado": "Total de Goles", "apuesta": "Más de 2.5 Goles", "porcentaje": round(prob_over_2_5 * 100, 1), "confianza": "Alta" if prob_over_2_5 > 0.65 else "Media"})
+    else:
+        recomendaciones.append({"mercado": "Total de Goles", "apuesta": "Menos de 2.5 Goles", "porcentaje": round(prob_under_2_5 * 100, 1), "confianza": "Media"})
+
+    # Evaluar Ambos Anotan
+    if prob_btts_si > 0.55:
+        recomendaciones.append({"mercado": "Ambos Equipos Anotan", "apuesta": "Sí", "porcentaje": round(prob_btts_si * 100, 1), "confianza": "Alta" if prob_btts_si > 0.65 else "Media"})
+
+    return {
+        "partido": f"{loc} vs {vis}",
+        "goles_esperados": {loc: round(lambda_local, 2), "vs": round(lambda_visitante, 2)},
+        "probabilidades_base": {
+            "gana_local": round(prob_gana_local * 100, 1),
+            "empate": round(prob_empate * 100, 1),
+            "gana_visitante": round(prob_gana_visitante * 100, 1)
+        },
+        "mejores_apuestas": recomendaciones
+    }

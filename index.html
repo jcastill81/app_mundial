@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Predictor Estadístico - Mundial 2026</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
+
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <!-- Encabezado con tu Logo chancaysito.jpg renombrado a logo.jpg -->
+        <header class="flex flex-col items-center justify-center text-center mb-10 gap-4">
+            <div class="flex items-center gap-4 bg-slate-800/50 p-4 rounded-2xl border border-slate-700/50 shadow-lg">
+                <img src="logo.jpg" alt="Logo Aplicación" class="h-20 w-20 object-contain rounded-xl bg-white p-1 shadow-md">
+                <div class="text-left">
+                    <span class="bg-amber-500 text-slate-900 text-xs font-bold px-3 py-0.5 rounded-full uppercase tracking-wider">Mundial 2026</span>
+                    <h1 class="text-3xl font-extrabold tracking-tight text-white mt-1">Análisis Pro</h1>
+                </div>
+            </div>
+            <p class="text-slate-400 max-w-xl">Introduce las selecciones para calcular cuotas de valor, corners, tarjetas, goleadores y la lectura del analista con variables contextuales.</p>
+        </header>
+
+        <!-- Formulario de Selección -->
+        <div class="bg-slate-800 rounded-2xl p-6 shadow-xl border border-slate-700 mb-8">
+            <div class="grid grid-cols-1 md:grid-cols-7 gap-4 items-center">
+                
+                <div class="md:col-span-3">
+                    <label class="block text-sm font-semibold text-slate-400 mb-2">Selección Local</label>
+                    <select id="local" class="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-amber-500 transition">
+                        <!-- Llenado dinámico -->
+                    </select>
+                </div>
+
+                <div class="md:col-span-1 text-center font-bold text-slate-500 text-xl pt-6">VS</div>
+
+                <div class="md:col-span-3">
+                    <label class="block text-sm font-semibold text-slate-400 mb-2">Selección Visitante</label>
+                    <select id="visitante" class="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-amber-500 transition">
+                        <!-- Llenado dinámico -->
+                    </select>
+                </div>
+
+            </div>
+
+            <button onclick="calcularPronostico()" class="w-full mt-6 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold py-4 px-6 rounded-xl transition duration-200 shadow-lg transform active:scale-[0.99]">
+                Calcular Probabilidades Pro
+            </button>
+        </div>
+
+        <!-- Pantalla de Carga -->
+        <div id="loader" class="hidden text-center py-12">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-amber-500 mx-auto"></div>
+            <p class="text-slate-400 mt-4">Procesando métricas, contexto de racha, corners e historial de amonestaciones...</p>
+        </div>
+
+        <!-- Bloque de Resultados -->
+        <div id="resultados" class="hidden space-y-6">
+            
+            <!-- Contenedor inyectado para el Comentario de Analista -->
+            <div id="bloque-resumen-editorial"></div>
+
+            <!-- Tarjeta 1X2 Probabilidades Base -->
+            <div class="bg-slate-800 rounded-2xl p-6 shadow-xl border border-slate-700">
+                <h3 class="text-lg font-bold text-white mb-4 border-b border-slate-700 pb-2">Probabilidades Base del Partido</h3>
+                <div class="grid grid-cols-3 gap-4 text-center">
+                    <div class="bg-slate-700/50 p-4 rounded-xl">
+                        <p class="text-xs text-slate-400 font-medium uppercase">Gana Local</p>
+                        <p id="res-local" class="text-2xl font-black text-amber-400 mt-1">0%</p>
+                    </div>
+                    <div class="bg-slate-700/50 p-4 rounded-xl">
+                        <p class="text-xs text-slate-400 font-medium uppercase">Empate</p>
+                        <p id="res-empate" class="text-2xl font-black text-slate-300 mt-1">0%</p>
+                    </div>
+                    <div class="bg-slate-700/50 p-4 rounded-xl">
+                        <p class="text-xs text-slate-400 font-medium uppercase">Gana Visitante</p>
+                        <p id="res-visitante" class="text-2xl font-black text-amber-400 mt-1">0%</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Contenedor Principal de Sugerencias -->
+            <div id="contenedor-sugerencias">
+                <h3 class="text-xl font-bold text-white mb-4 flex items-center gap-2">
+                    🔥 Opciones de Apuesta Recomendadas
+                </h3>
+                <div id="lista-apuestas" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Dinámico -->
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- JavaScript Unificado -->
+    <script>
+        const API_URL = "http://127.0.0.1:8000/api";
+
+        document.addEventListener("DOMContentLoaded", async () => {
+            try {
+                const response = await fetch(`${API_URL}/equipos`);
+                const equipos = await response.json();
+                
+                const selectLocal = document.getElementById("local");
+                const selectVisitante = document.getElementById("visitante");
+
+                equipos.forEach((equipo, index) => {
+                    let optL = new Option(equipo, equipo);
+                    let optV = new Option(equipo, equipo);
+                    
+                    if(index === 0) optL.selected = true;
+                    if(index === 1) optV.selected = true;
+
+                    selectLocal.add(optL);
+                    selectVisitante.add(optV);
+                });
+            } catch (error) {
+                alert("Error al conectar con el servidor backend. Asegúrate de que FastAPI está corriendo.");
+            }
+        });
+
+        async function calcularPronostico() {
+            const local = document.getElementById("local").value;
+            const visitante = document.getElementById("visitante").value;
+            
+            if(local === visitante) {
+                alert("Por favor, selecciona dos selecciones diferentes.");
+                return;
+            }
+
+            const loader = document.getElementById("loader");
+            const resultados = document.getElementById("resultados");
+            
+            loader.classList.remove("hidden");
+            resultados.classList.add("hidden");
+
+            try {
+                const response = await fetch(`${API_URL}/pronostico`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ local, visitante })
+                });
+
+                const data = await response.json();
+                loader.classList.add("hidden");
+                resultados.classList.remove("hidden");
+
+                // 1. Inyectar Comentario del Analista
+                const bloqueEditorial = document.getElementById("bloque-resumen-editorial");
+                bloqueEditorial.innerHTML = "";
+                if (data.resumen_experto) {
+                    bloqueEditorial.innerHTML = `
+                        <div class="bg-gradient-to-r from-slate-800 to-slate-800/80 border-l-4 border-amber-500 rounded-r-2xl p-6 shadow-xl my-4">
+                            <div class="flex items-start gap-4">
+                                <div class="bg-amber-500/10 p-2 rounded-lg text-amber-400 text-xl">🎙️</div>
+                                <div>
+                                    <h4 class="text-sm font-bold text-amber-500 uppercase tracking-wider">Comentario del Analista Pro</h4>
+                                    <p class="text-slate-200 italic mt-2 text-sm leading-relaxed">"${data.resumen_experto}"</p>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                // 2. Inyectar Porcentajes Base
+                document.getElementById("res-local").innerText = `${data.probabilidades_base.gana_local}%`;
+                document.getElementById("res-empate").innerText = `${data.probabilidades_base.empate}%`;
+                document.getElementById("res-visitante").innerText = `${data.probabilidades_base.gana_visitante}%`;
+
+                // 3. Inyectar Mercados Recomendados (Goles, Córners, Tarjetas)
+                const listaApuestas = document.getElementById("lista-apuestas");
+                listaApuestas.innerHTML = ""; 
+
+                // Eliminar secciones previas de goleadores
+                const bloquesExtra = document.querySelectorAll(".bloque-dinamico-goleadores");
+                bloquesExtra.forEach(el => el.remove());
+
+                data.mejores_apuestas.forEach(apuesta => {
+                    const card = document.createElement("div");
+                    card.className = "bg-slate-800 border border-slate-700 hover:border-amber-500/50 p-5 rounded-2xl flex justify-between items-center transition shadow-md";
+                    card.innerHTML = `
+                        <div>
+                            <span class="text-xs font-bold text-amber-500 tracking-wider uppercase">${apuesta.mercado}</span>
+                            <h4 class="text-lg font-bold text-white mt-1">${apuesta.apuesta}</h4>
+                            <span class="inline-block mt-2 text-[10px] bg-slate-700 text-slate-300 font-semibold px-2 py-0.5 rounded">Confianza ${apuesta.confianza}</span>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-slate-400">Probabilidad</p>
+                            <p class="text-2xl font-black text-emerald-400">${apuesta.porcentaje}%</p>
+                        </div>
+                    `;
+                    listaApuestas.appendChild(card);
+                });
+
+                // 4. Inyectar Bloque de Goleadores
+                if (data.goleadores_sugeridos && data.goleadores_sugeridos.length > 0) {
+                    const tituloGoleadores = document.createElement("h3");
+                    tituloGoleadores.className = "text-xl font-bold text-white mt-8 mb-4 flex items-center gap-2 bloque-dinamico-goleadores";
+                    tituloGoleadores.innerHTML = "⚽ Jugadores con Mayor Probabilidad de Anotar";
+                    
+                    const divGoleadores = document.createElement("div");
+                    divGoleadores.className = "grid grid-cols-1 md:grid-cols-2 gap-4 w-full bloque-dinamico-goleadores";
+
+                    data.goleadores_suzeridos = data.goleadores_sugeridos.forEach(jugador => {
+                        const cardJ = document.createElement("div");
+                        cardJ.className = "bg-slate-800 border border-slate-700 p-5 rounded-2xl flex justify-between items-center shadow-md";
+                        cardJ.innerHTML = `
+                            <div>
+                                <span class="text-xs font-bold text-emerald-400 tracking-wider uppercase">${jugador.equipo}</span>
+                                <h4 class="text-lg font-bold text-white mt-1">${jugador.nombre}</h4>
+                                <span class="inline-block mt-2 text-[10px] bg-slate-700 text-slate-300 font-semibold px-2 py-0.5 rounded">Mercado: Anota en Cualquier Momento</span>
+                            </div>
+                            <div class="text-right">
+                                <p class="text-xs text-slate-400">Probabilidad</p>
+                                <p class="text-2xl font-black text-amber-400">${jugador.porcentaje}%</p>
+                            </div>
+                        `;
+                        divGoleadores.appendChild(cardJ);
+                    });
+
+                    resultados.appendChild(tituloGoleadores);
+                    resultados.appendChild(divGoleadores);
+                }
+
+            } catch (error) {
+                loader.classList.add("hidden");
+                alert("Ocurrió un error al procesar la simulación.");
+            }
+        }
+    </script>
+</body>
+</html>

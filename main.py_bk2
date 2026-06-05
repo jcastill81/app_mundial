@@ -1,0 +1,188 @@
+import numpy as np
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from scipy.stats import poisson
+
+app = FastAPI(title="Motor Analítico Global - Mundial 2026")
+
+# Configuración de CORS para conectar con el Frontend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# BASE DE DATOS MAESTRA: 48 Selecciones con estadísticas Pro completas
+HISTORICO_EQUIPOS = {
+    # --- CONMEBOL (Sudamérica) ---
+    "Argentina": {
+        "goles_favor": 34, "goles_contra": 7, "partidos": 15, "corners_favor": 5.8, "tarjetas_recibidas": 1.4,
+        "goleadores": [{"nombre": "Lionel Messi", "cuota_goles": 0.35}, {"nombre": "Lautaro Martínez", "cuota_goles": 0.30}]
+    },
+    "Brasil": {
+        "goles_favor": 28, "goles_contra": 13, "partidos": 15, "corners_favor": 6.0, "tarjetas_recibidas": 1.8,
+        "goleadores": [{"nombre": "Vinícius Júnior", "cuota_goles": 0.35}, {"nombre": "Rodrygo", "cuota_goles": 0.25}]
+    },
+    "Uruguay": {
+        "goles_favor": 27, "goles_contra": 12, "partidos": 15, "corners_favor": 5.4, "tarjetas_recibidas": 2.1,
+        "goleadores": [{"nombre": "Darwin Núñez", "cuota_goles": 0.40}, {"nombre": "Federico Valverde", "cuota_goles": 0.15}]
+    },
+    "Colombia": {
+        "goles_favor": 24, "goles_contra": 10, "partidos": 15, "corners_favor": 5.1, "tarjetas_recibidas": 2.3,
+        "goleadores": [{"nombre": "Luis Díaz", "cuota_goles": 0.35}, {"nombre": "James Rodríguez", "cuota_goles": 0.20}]
+    },
+    "Ecuador": {
+        "goles_favor": 16, "goles_contra": 9, "partidos": 15, "corners_favor": 4.6, "tarjetas_recibidas": 2.0,
+        "goleadores": [{"nombre": "Enner Valencia", "cuota_goles": 0.45}, {"nombre": "Kendry Páez", "cuota_goles": 0.20}]
+    },
+    "Paraguay": {
+        "goles_favor": 10, "goles_contra": 11, "partidos": 15, "corners_favor": 4.2, "tarjetas_recibidas": 2.5,
+        "goleadores": [{"nombre": "Antonio Sanabria", "cuota_goles": 0.35}, {"nombre": "Miguel Almirón", "cuota_goles": 0.25}]
+    },
+    "Venezuela": {
+        "goles_favor": 12, "goles_contra": 15, "partidos": 15, "corners_favor": 4.0, "tarjetas_recibidas": 2.2,
+        "goleadores": [{"nombre": "Salomón Rondón", "cuota_goles": 0.50}, {"nombre": "Yeferson Soteldo", "cuota_goles": 0.20}]
+    },
+    
+    # --- UEFA (Europa) ---
+    "Francia": {
+        "goles_favor": 29, "goles_contra": 6, "partidos": 12, "corners_favor": 6.3, "tarjetas_recibidas": 1.2,
+        "goleadores": [{"nombre": "Kylian Mbappé", "cuota_goles": 0.45}, {"nombre": "Antoine Griezmann", "cuota_goles": 0.25}]
+    },
+    "Inglaterra": {
+        "goles_favor": 26, "goles_contra": 5, "partidos": 12, "corners_favor": 6.1, "tarjetas_recibidas": 1.3,
+        "goleadores": [{"nombre": "Harry Kane", "cuota_goles": 0.45}, {"nombre": "Jude Bellingham", "cuota_goles": 0.25}]
+    },
+    "España": {
+        "goles_favor": 28, "goles_contra": 7, "partidos": 12, "corners_favor": 6.6, "tarjetas_recibidas": 1.5,
+        "goleadores": [{"nombre": "Álvaro Morata", "cuota_goles": 0.35}, {"nombre": "Lamine Yamal", "cuota_goles": 0.20}]
+    },
+    "Portugal": {
+        "goles_favor": 36, "goles_contra": 9, "partidos": 12, "corners_favor": 6.4, "tarjetas_recibidas": 1.4,
+        "goleadores": [{"nombre": "Cristiano Ronaldo", "cuota_goles": 0.40}, {"nombre": "Bruno Fernandes", "cuota_goles": 0.25}]
+    },
+    "Alemania": {
+        "goles_favor": 24, "goles_contra": 14, "partidos": 12, "corners_favor": 5.9, "tarjetas_recibidas": 1.6,
+        "goleadores": [{"nombre": "Kai Havertz", "cuota_goles": 0.30}, {"nombre": "Niclas Füllkrug", "cuota_goles": 0.30}]
+    },
+    "Países Bajos": {
+        "goles_favor": 23, "goles_contra": 11, "partidos": 12, "corners_favor": 5.7, "tarjetas_recibidas": 1.7,
+        "goleadores": [{"nombre": "Memphis Depay", "cuota_goles": 0.35}, {"nombre": "Cody Gakpo", "cuota_goles": 0.30}]
+    },
+    "Italia": {
+        "goles_favor": 19, "goles_contra": 9, "partidos": 12, "corners_favor": 5.3, "tarjetas_recibidas": 1.8,
+        "goleadores": [{"nombre": "Mateo Retegui", "cuota_goles": 0.35}, {"nombre": "Federico Chiesa", "cuota_goles": 0.25}]
+    },
+    "Bélgica": {
+        "goles_favor": 22, "goles_contra": 10, "partidos": 12, "corners_favor": 5.6, "tarjetas_recibidas": 1.5,
+        "goleadores": [{"nombre": "Romelu Lukaku", "cuota_goles": 0.45}, {"nombre": "Kevin De Bruyne", "cuota_goles": 0.20}]
+    },
+    "Croacia": {
+        "goles_favor": 17, "goles_contra": 11, "partidos": 12, "corners_favor": 5.0, "tarjetas_recibidas": 1.6,
+        "goleadores": [{"nombre": "Andrej Kramarić", "cuota_goles": 0.35}, {"nombre": "Luka Modrić", "cuota_goles": 0.20}]
+    },
+    "Suiza": {
+        "goles_favor": 18, "goles_contra": 13, "partidos": 12, "corners_favor": 4.9, "tarjetas_recibidas": 1.9,
+        "goleadores": [{"nombre": "Breel Embolo", "cuota_goles": 0.35}, {"nombre": "Zeki Amdouni", "cuota_goles": 0.25}]
+    },
+    "Dinamarca": {
+        "goles_favor": 19, "goles_contra": 12, "partidos": 12, "corners_favor": 5.4, "tarjetas_recibidas": 1.4,
+        "goleadores": [{"nombre": "Rasmus Højlund", "cuota_goles": 0.40}, {"nombre": "Christian Eriksen", "cuota_goles": 0.20}]
+    },
+    "Ucrania": {
+        "goles_favor": 15, "goles_contra": 13, "partidos": 12, "corners_favor": 4.8, "tarjetas_recibidas": 1.8,
+        "goleadores": [{"nombre": "Artem Dovbyk", "cuota_goles": 0.40}, {"nombre": "Mykhailo Mudryk", "cuota_goles": 0.20}]
+    },
+    "Polonia": {
+        "goles_favor": 16, "goles_contra": 15, "partidos": 12, "corners_favor": 4.6, "tarjetas_recibidas": 2.0,
+        "goleadores": [{"nombre": "Robert Lewandowski", "cuota_goles": 0.50}, {"nombre": "Karol Świderski", "cuota_goles": 0.20}]
+    },
+    "Suecia": {
+        "goles_favor": 18, "goles_contra": 14, "partidos": 12, "corners_favor": 5.2, "tarjetas_recibidas": 1.7,
+        "goleadores": [{"nombre": "Viktor Gyökeres", "cuota_goles": 0.40}, {"nombre": "Alexander Isak", "cuota_goles": 0.30}]
+    },
+    "Austria": {
+        "goles_favor": 20, "goles_contra": 12, "partidos": 12, "corners_favor": 5.1, "tarjetas_recibidas": 2.1,
+        "goleadores": [{"nombre": "Michael Gregoritsch", "cuota_goles": 0.35}, {"nombre": "Marcel Sabitzer", "cuota_goles": 0.25}]
+    },
+    "Turquía": {
+        "goles_favor": 17, "goles_contra": 16, "partidos": 12, "corners_favor": 5.0, "tarjetas_recibidas": 2.4,
+        "goleadores": [{"nombre": "Barış Alper Yılmaz", "cuota_goles": 0.30}, {"nombre": "Arda Güler", "cuota_goles": 0.25}]
+    },
+
+    # --- CONCACAF ---
+    "Estados Unidos": {
+        "goles_favor": 22, "goles_contra": 11, "partidos": 12, "corners_favor": 5.3, "tarjetas_recibidas": 1.8,
+        "goleadores": [{"nombre": "Christian Pulisic", "cuota_goles": 0.35}, {"nombre": "Folarin Balogun", "cuota_goles": 0.30}]
+    },
+    "México": {
+        "goles_favor": 17, "goles_contra": 12, "partidos": 12, "corners_favor": 4.9, "tarjetas_recibidas": 2.1,
+        "goleadores": [{"nombre": "Santiago Giménez", "cuota_goles": 0.40}, {"nombre": "Henry Martín", "cuota_goles": 0.25}]
+    },
+    "Canadá": {
+        "goles_favor": 19, "goles_contra": 14, "partidos": 12, "corners_favor": 5.0, "tarjetas_recibidas": 1.9,
+        "goleadores": [{"nombre": "Jonathan David", "cuota_goles": 0.40}, {"nombre": "Cyle Larin", "cuota_goles": 0.30}]
+    },
+    "Panamá": {
+        "goles_favor": 16, "goles_contra": 13, "partidos": 11, "corners_favor": 4.5, "tarjetas_recibidas": 2.2,
+        "goleadores": [{"nombre": "José Fajardo", "cuota_goles": 0.35}, {"nombre": "Ismael Díaz", "cuota_goles": 0.25}]
+    },
+    "Costa Rica": {
+        "goles_favor": 13, "goles_contra": 14, "partidos": 11, "corners_favor": 4.1, "tarjetas_recibidas": 2.3,
+        "goleadores": [{"nombre": "Manfred Ugalde", "cuota_goles": 0.40}, {"nombre": "Joel Campbell", "cuota_goles": 0.20}]
+    },
+    "Jamaica": {
+        "goles_favor": 12, "goles_contra": 13, "partidos": 10, "corners_favor": 4.3, "tarjetas_recibidas": 2.0,
+        "goleadores": [{"nombre": "Michail Antonio", "cuota_goles": 0.40}, {"nombre": "Shamar Nicholson", "cuota_goles": 0.30}]
+    },
+
+    # --- CAF (África) ---
+    "Marruecos": {
+        "goles_favor": 20, "goles_contra": 6, "partidos": 11, "corners_favor": 5.5, "tarjetas_recibidas": 1.5,
+        "goleadores": [{"nombre": "Youssef En-Nesyri", "cuota_goles": 0.40}, {"nombre": "Hakim Ziyech", "cuota_goles": 0.25}]
+    },
+    "Senegal": {
+        "goles_favor": 19, "goles_contra": 8, "partidos": 11, "corners_favor": 5.2, "tarjetas_recibidas": 1.7,
+        "goleadores": [{"nombre": "Sadio Mané", "cuota_goles": 0.35}, {"nombre": "Nicolas Jackson", "cuota_goles": 0.30}]
+    },
+    "Túnez": {
+        "goles_favor": 13, "goles_contra": 9, "partidos": 11, "corners_favor": 4.4, "tarjetas_recibidas": 1.8,
+        "goleadores": [{"nombre": "Youssef Msakni", "cuota_goles": 0.35}, {"nombre": "Haythem Jouini", "cuota_goles": 0.25}]
+    },
+    "Argelia": {
+        "goles_favor": 16, "goles_contra": 11, "partidos": 11, "corners_favor": 4.8, "tarjetas_recibidas": 2.0,
+        "goleadores": [{"nombre": "Baghdad Bounedjah", "cuota_goles": 0.35}, {"nombre": "Riyad Mahrez", "cuota_goles": 0.25}]
+    },
+    "Egipto": {
+        "goles_favor": 17, "goles_contra": 10, "partidos": 11, "corners_favor": 4.7, "tarjetas_recibidas": 1.9,
+        "goleadores": [{"nombre": "Mohamed Salah", "cuota_goles": 0.50}, {"nombre": "Mostafa Mohamed", "cuota_goles": 0.30}]
+    },
+    "Nigeria": {
+        "goles_favor": 18, "goles_contra": 13, "partidos": 11, "corners_favor": 5.1, "tarjetas_recibidas": 1.8,
+        "goleadores": [{"nombre": "Victor Osimhen", "cuota_goles": 0.45}, {"nombre": "Ademola Lookman", "cuota_goles": 0.25}]
+    },
+    "Camerún": {
+        "goles_favor": 14, "goles_contra": 12, "partidos": 11, "corners_favor": 4.6, "tarjetas_recibidas": 2.1,
+        "goleadores": [{"nombre": "Vincent Aboubakar", "cuota_goles": 0.40}, {"nombre": "Karl Toko Ekambi", "cuota_goles": 0.25}]
+    },
+    "Costa de Marfil": {
+        "goles_favor": 17, "goles_contra": 10, "partidos": 11, "corners_favor": 5.0, "tarjetas_recibidas": 1.9,
+        "goleadores": [{"nombre": "Sébastien Haller", "cuota_goles": 0.40}, {"nombre": "Simon Adingra", "cuota_goles": 0.25}]
+    },
+    "Ghana": {
+        "goles_favor": 13, "goles_contra": 14, "partidos": 11, "corners_favor": 4.5, "tarjetas_recibidas": 2.2,
+        "goleadores": [{"nombre": "Iñaki Williams", "cuota_goles": 0.35}, {"nombre": "Mohammed Kudus", "cuota_goles": 0.30}]
+    },
+    "Sudáfrica": {
+        "goles_favor": 12, "goles_contra": 12, "partidos": 11, "corners_favor": 4.2, "tarjetas_recibidas": 1.7,
+        "goleadores": [{"nombre": "Evidence Makgopa", "cuota_goles": 0.35}, {"nombre": "Percy Tau", "cuota_goles": 0.30}]
+    },
+
+    # --- AFC (Asia) ---
+    "Japón": {
+        "goles_favor": 31, "goles_contra": 9, "partidos": 13, "corners_favor": 5.9, "tarjetas_recibidas": 1.3,
+        "goleadores": [{"nombre": "Ayase Ueda", "cuota_goles": 0.40}, {"nombre": "Takumi Minamino", "cuota_goles": 0.25}]
+    },
